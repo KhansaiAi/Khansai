@@ -1,0 +1,78 @@
+
+name: Merge incoming content
+
+on:
+  push:
+    paths:
+      - "incoming/*.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Merge JSON files
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          main_file = Path("content.json")
+          incoming_dir = Path("incoming")
+
+          with main_file.open(encoding="utf-8") as f:
+              main = json.load(f)
+
+          if not isinstance(main, list):
+              raise ValueError("content.json harus berupa JSON array")
+
+          existing = {str(item["id"]) for item in main}
+
+          for file in sorted(incoming_dir.glob("*.json")):
+              with file.open(encoding="utf-8") as f:
+                  new_items = json.load(f)
+
+              if not isinstance(new_items, list):
+                  raise ValueError(f"{file} bukan JSON array")
+
+              for item in new_items:
+                  item_id = str(item["id"])
+
+                  if item_id in existing:
+                      print(f"Skip ID duplikat: {item_id}")
+                      continue
+
+                  main.append(item)
+                  existing.add(item_id)
+                  print(f"Added ID: {item_id}")
+
+          main.sort(key=lambda item: int(item["id"]))
+
+          with main_file.open("w", encoding="utf-8") as f:
+              json.dump(main, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+
+          print(f"Total konten: {len(main)}")
+          PY
+
+      - name: Commit merged content
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add content.json
+          git diff --cached --quiet || git commit -m "Merge incoming content"
+          git push
